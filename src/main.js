@@ -1,3 +1,4 @@
+
 import { createAppKit } from '@reown/appkit';
 import { EthersAdapter } from '@reown/appkit-adapter-ethers';
 import { mainnet, sepolia } from '@reown/appkit/networks';
@@ -26,12 +27,32 @@ const appKit = createAppKit({
 const connectButton = document.getElementById('connectButton');
 const walletStatus = document.getElementById('walletStatus');
 
+const walletDetails = document.createElement('div');
+walletDetails.style.marginTop = '12px';
+walletDetails.style.color = '#35d49a';
+walletStatus.after(walletDetails);
+
 connectButton.addEventListener('click', () => {
-  try {
-    appKit.open();
-    walletStatus.textContent = 'Opening wallet connection...';
-  } catch (error) {
-    console.error(error);
-    walletStatus.textContent = 'Could not open wallet connection.';
+  appKit.open();
+});
+
+appKit.subscribeAccount((account) => {
+  if (account.isConnected && account.address) {
+    walletStatus.textContent = 'Wallet connected';
+    walletDetails.textContent =
+      'Address: ' + account.address;
+    document.getElementById('walletCount').textContent = '1';
+  } else {
+    walletStatus.textContent = 'No wallet connected';
+    walletDetails.textContent = '';
+    document.getElementById('walletCount').textContent = '0';
+  }
+});
+
+appKit.subscribeNetwork((network) => {
+  const networkCard = document.querySelector('.grid .card:nth-child(2) p');
+  if (networkCard) {
+    networkCard.textContent =
+      network.caipNetwork?.name || 'Network not detected';
   }
 });
