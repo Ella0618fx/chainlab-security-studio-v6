@@ -2,82 +2,91 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>ChainLab | Web3 Security Studio</title>
-<style>
-:root {
-  --bg:#080d18;
-  --panel:#111a2b;
-  --line:#24324a;
-  --text:#edf3ff;
-  --muted:#91a0b9;
-  --blue:#568cff;
-  --green:#35d49a;
-}
-* {box-sizing:border-box}
-body {
-  margin:0;
-  background:var(--bg);
-  color:var(--text);
-  font-family:Arial,sans-serif;
-}
-header {
-  display:flex;
-  justify-content:space-between;
-  align-items:center;
-  padding:20px 6%;
-  border-bottom:1px solid var(--line);
-}
-.logo {font-size:22px;font-weight:800}
-.logo span {color:var(--blue)}
-.status {color:var(--green);font-size:12px}
-main {max-width:1100px;margin:45px auto;padding:0 22px}
-h1 {font-size:clamp(30px,5vw,48px);margin-bottom:12px}
-p {color:var(--muted);line-height:1.6}
-.hero {margin-bottom:35px}
-.grid {
-  display:grid;
-  grid-template-columns:repeat(auto-fit,minmax(220px,1fr));
-  gap:16px;
-}
-.card {
-  background:var(--panel);
-  border:1px solid var(--line);
-  border-radius:14px;
-  padding:22px;
-}
-.card h3 {margin-top:0;font-size:14px;color:var(--muted)}
-.value {font-size:25px;font-weight:700}
-button {
-  background:var(--blue);
-  color:white;
-  border:0;
-  border-radius:9px;
-  padding:13px 20px;
-  font-weight:700;
-  cursor:pointer;
-}
-button:hover {opacity:.9}
-.notice {
-  margin-top:25px;
-  padding:18px;
-  border:1px solid var(--line);
-  border-radius:12px;
-  background:#0d1524;
-}
-footer {
-  text-align:center;
-  padding:35px 15px;
-  color:var(--muted);
-  font-size:12px;
-}
-</style>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ChainLab | Web3 Security Studio</title>
+
+  <script src="https://cdn.reown.com/appkit/latest/wagmi.js"></script>
+
+  <style>
+    :root {
+      --bg:#080d18;
+      --panel:#111a2b;
+      --line:#24324a;
+      --text:#edf3ff;
+      --muted:#91a0b9;
+      --blue:#568cff;
+      --green:#35d49a;
+    }
+    * { box-sizing:border-box; }
+    body {
+      margin:0;
+      background:var(--bg);
+      color:var(--text);
+      font-family:Arial,sans-serif;
+    }
+    header {
+      display:flex;
+      justify-content:space-between;
+      align-items:center;
+      padding:20px 6%;
+      border-bottom:1px solid var(--line);
+    }
+    .logo { font-size:22px;font-weight:800; }
+    .logo span { color:var(--blue); }
+    .status { color:var(--green);font-size:12px; }
+    main { max-width:1100px;margin:45px auto;padding:0 22px; }
+    h1 { font-size:clamp(30px,5vw,48px);margin-bottom:12px; }
+    p { color:var(--muted);line-height:1.6; }
+    .hero { margin-bottom:35px; }
+    .grid {
+      display:grid;
+      grid-template-columns:repeat(auto-fit,minmax(220px,1fr));
+      gap:16px;
+    }
+    .card {
+      background:var(--panel);
+      border:1px solid var(--line);
+      border-radius:14px;
+      padding:22px;
+    }
+    .card h3 {
+      margin-top:0;
+      font-size:14px;
+      color:var(--muted);
+    }
+    .value { font-size:25px;font-weight:700; }
+    button {
+      background:var(--blue);
+      color:white;
+      border:0;
+      border-radius:9px;
+      padding:13px 20px;
+      font-weight:700;
+      cursor:pointer;
+    }
+    button:hover { opacity:.9; }
+    button:disabled { opacity:.6;cursor:wait; }
+    .notice {
+      margin-top:25px;
+      padding:18px;
+      border:1px solid var(--line);
+      border-radius:12px;
+      background:#0d1524;
+    }
+    footer {
+      text-align:center;
+      padding:35px 15px;
+      color:var(--muted);
+      font-size:12px;
+    }
+  </style>
 </head>
+
 <body>
 <header>
   <div class="logo">CHAIN<span>LAB</span></div>
-  <div class="status">● SYSTEM ONLINE</div>
+  <div class="status" id="systemStatus">● SYSTEM ONLINE</div>
 </header>
 
 <main>
@@ -88,26 +97,27 @@ footer {
       A security monitoring workspace for reviewing connected
       wallets, public blockchain activity and on-chain risk signals.
     </p>
-    <button onclick="alert('Wallet connection will be configured in the next setup step.')">
+    <button id="connectButton" onclick="connectWallet()">
       Connect Wallet
     </button>
+    <p id="walletStatus">No wallet connected</p>
   </section>
 
   <section class="grid">
     <div class="card">
       <h3>CONNECTED WALLETS</h3>
-      <div class="value">0</div>
-      <p>No wallet connected</p>
+      <div class="value" id="walletCount">0</div>
+      <p>Wallet connections</p>
     </div>
     <div class="card">
       <h3>NETWORKS</h3>
-      <div class="value">0</div>
-      <p>Networks configured next</p>
+      <div class="value">2</div>
+      <p>Ethereum and Sepolia configured</p>
     </div>
     <div class="card">
       <h3>SECURITY ALERTS</h3>
       <div class="value">0</div>
-      <p>No monitoring data yet</p>
+      <p>Monitoring setup pending</p>
     </div>
   </section>
 
@@ -125,5 +135,47 @@ footer {
 <footer>
   CHAINLAB WEB3 SECURITY STUDIO · READ-ONLY MONITORING
 </footer>
+
+<script>
+  const PROJECT_ID = "92e8114859c4f101af2b4d8f4a1fba84";
+
+  const APP_URL = "https://chainlab-security-studio-v6.vercel.app";
+
+  let appKit = null;
+
+  function connectWallet() {
+    const status = document.getElementById("walletStatus");
+    const button = document.getElementById("connectButton");
+
+    if (!window.AppKit) {
+      status.textContent = "Wallet service did not load. Refresh and try again.";
+      return;
+    }
+
+    try {
+      if (!appKit) {
+        appKit = window.AppKit.createAppKit({
+          projectId: PROJECT_ID,
+          networks: [
+            window.AppKit.mainnet,
+            window.AppKit.sepolia
+          ],
+          metadata: {
+            name: "ChainLab",
+            description: "Web3 Security Studio",
+            url: APP_URL,
+            icons: []
+          }
+        });
+      }
+
+      appKit.open();
+      status.textContent = "Wallet connection window opened.";
+    } catch (error) {
+      console.error("AppKit error:", error);
+      status.textContent = "Could not open wallet connection. Check the browser console.";
+    }
+  }
+</script>
 </body>
 </html>
