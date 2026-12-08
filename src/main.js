@@ -26,6 +26,20 @@ const appKit = createAppKit({
 });
 
 const connectButton = document.getElementById('connectButton');
+
+// Add a dedicated Trust Wallet app handoff without changing MetaMask/Reown.
+const trustWalletButton = document.createElement('button');
+trustWalletButton.type = 'button';
+trustWalletButton.textContent = 'Open in Trust Wallet';
+trustWalletButton.style.cssText = 'display:block;width:100%;margin-top:10px;padding:12px 16px;border:1px solid #568cff;border-radius:10px;background:transparent;color:inherit;font:inherit;font-weight:600;cursor:pointer;';
+connectButton.insertAdjacentElement('afterend', trustWalletButton);
+
+trustWalletButton.addEventListener('click', () => {
+  const destination = encodeURIComponent(window.location.href);
+  const trustWalletDeepLink =
+    'https://link.trustwallet.com/open_url?coin_id=60&url=' + destination;
+  window.location.assign(trustWalletDeepLink);
+});
 const walletStatus = document.getElementById('walletStatus');
 const walletCount = document.getElementById('walletCount');
 const networkText = document.querySelector('.grid .card:nth-child(2) p');
