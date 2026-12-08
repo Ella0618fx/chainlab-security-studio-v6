@@ -54,6 +54,23 @@ let connectionSource = null;
 
 const listeningProviders = new WeakSet();
 
+/* Trust Wallet's own browser exposes an injected provider. */
+function getTrustWalletProvider() {
+  const direct = window.trustwallet?.ethereum;
+  if (direct && typeof direct.request === 'function') return direct;
+
+  const ethereum = window.ethereum;
+  if (!ethereum) return null;
+  if (ethereum.isTrust || ethereum.isTrustWallet) return ethereum;
+
+  if (Array.isArray(ethereum.providers)) {
+    return ethereum.providers.find(
+      (provider) => provider.isTrust || provider.isTrustWallet
+    ) || null;
+  }
+  return null;
+}
+
 function updateWallet(address, provider, source = 'injected') {
   currentAccount = address;
   activeProvider = provider;
@@ -111,8 +128,31 @@ function listenToProvider(provider, source = 'reown') {
   });
 }
 
-/* Always open Reown AppKit so its wallet list and mobile linking handle selection. */
-connectButton.addEventListener('click', () => {
+/* Use Trust Wallet's injected provider inside its own browser.
+   In regular browsers, use Reown AppKit and WalletConnect mobile linking. */
+connectButton.addEventListener('click', async () => {
+  const trustProvider = getTrustWalletProvider();
+
+  if (trustProvider) {
+    try {
+      walletStatus.textContent = 'Connecting to Trust Wallet...';
+      const accounts = await trustProvider.request({
+        method: 'eth_requestAccounts'
+      });
+
+      if (accounts && accounts.length) {
+        listenToProvider(trustProvider, 'trust-injected');
+        updateWallet(accounts[0], trustProvider, 'trust-injected');
+      } else {
+        walletStatus.textContent = 'No Trust Wallet account was returned.';
+      }
+    } catch (error) {
+      console.error('Trust Wallet connection failed:', error);
+      walletStatus.textContent = 'Trust Wallet connection was not completed.';
+    }
+    return;
+  }
+
   walletStatus.textContent = 'Opening wallet selection...';
   appKit.open();
 });
@@ -277,6 +317,8 @@ loadTransactionsButton.addEventListener(
 
 /* Reown handles all wallet connections and account changes. */
 appKit.subscribeAccount((account) => {
+  if (connectionSource === 'trust-injected') return;
+
   if (account.isConnected && account.address) {
     const provider = appKit.getWalletProvider();
 
@@ -295,4 +337,21 @@ appKit.subscribeNetwork(() => {
   }
 });
 
+/* Restore an already-approved Trust Wallet browser session without prompting. */
+async function restoreTrustWallet() {
+  const provider = getTrustWalletProvider();
+  if (!provider) return;
+
+  try {
+    const accounts = await provider.request({ method: 'eth_accounts' });
+    listenToProvider(provider, 'trust-injected');
+    if (accounts && accounts.length) {
+      updateWallet(accounts[0], provider, 'trust-injected');
+    }
+  } catch (error) {
+    console.error('Trust Wallet session restore failed:', error);
+  }
+}
+
+restoreTrustWallet();
 
