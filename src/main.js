@@ -27,19 +27,6 @@ const appKit = createAppKit({
 
 const connectButton = document.getElementById('connectButton');
 
-// Add a dedicated Trust Wallet app handoff without changing MetaMask/Reown.
-const trustWalletButton = document.createElement('button');
-trustWalletButton.type = 'button';
-trustWalletButton.textContent = 'Open in Trust Wallet';
-trustWalletButton.style.cssText = 'display:block;width:100%;margin-top:10px;padding:12px 16px;border:1px solid #568cff;border-radius:10px;background:transparent;color:inherit;font:inherit;font-weight:600;cursor:pointer;';
-connectButton.insertAdjacentElement('afterend', trustWalletButton);
-
-trustWalletButton.addEventListener('click', () => {
-  const destination = encodeURIComponent(window.location.href);
-  const trustWalletDeepLink =
-    'https://link.trustwallet.com/open_url?coin_id=60&url=' + destination;
-  window.location.assign(trustWalletDeepLink);
-});
 const walletStatus = document.getElementById('walletStatus');
 const walletCount = document.getElementById('walletCount');
 const networkText = document.querySelector('.grid .card:nth-child(2) p');
@@ -66,38 +53,6 @@ let activeProvider = null;
 let connectionSource = null;
 
 const listeningProviders = new WeakSet();
-
-/* Detect Trust Wallet's injected EVM provider. */
-function getTrustWalletProvider() {
-  const trustProvider = window.trustwallet?.ethereum;
-
-  if (trustProvider && typeof trustProvider.request === 'function') {
-    return trustProvider;
-  }
-
-  const ethereum = window.ethereum;
-
-  if (!ethereum) return null;
-
-  if (ethereum.isTrust || ethereum.isTrustWallet) {
-    return ethereum;
-  }
-
-  if (Array.isArray(ethereum.providers)) {
-    const provider = ethereum.providers.find(
-      (item) => item.isTrust || item.isTrustWallet
-    );
-
-    if (provider) return provider;
-  }
-
-  return null;
-}
-
-/* Detect any injected EVM wallet, including MetaMask. */
-function getInjectedProvider() {
-  return getTrustWalletProvider() || window.ethereum || null;
-}
 
 function updateWallet(address, provider, source = 'injected') {
   currentAccount = address;
@@ -156,50 +111,10 @@ function listenToProvider(provider) {
   });
 }
 
-async function connectInjectedWallet() {
-  const provider = getInjectedProvider();
-
-  if (!provider) return false;
-
-  try {
-    walletStatus.textContent = 'Connecting wallet...';
-
-    const accounts = await provider.request({
-      method: 'eth_requestAccounts'
-    });
-
-    if (!accounts || !accounts.length) {
-      walletStatus.textContent = 'No wallet account was returned.';
-      return true;
-    }
-
-    listenToProvider(provider);
-    updateWallet(accounts[0], provider, 'injected');
-
-    return true;
-
-  } catch (error) {
-    console.error('Injected wallet connection failed:', error);
-    walletStatus.textContent =
-      'Wallet connection was not completed. Please try again.';
-    return true;
-  }
-}
-
-/* Connect using the injected wallet first, then Reown if none exists. */
-connectButton.addEventListener('click', async () => {
-  connectButton.disabled = true;
-
-  try {
-    const connected = await connectInjectedWallet();
-
-    if (!connected) {
-      walletStatus.textContent = 'Opening wallet selection...';
-      appKit.open();
-    }
-  } finally {
-    connectButton.disabled = false;
-  }
+/* Always open Reown AppKit so its wallet list and mobile linking handle selection. */
+connectButton.addEventListener('click', () => {
+  walletStatus.textContent = 'Opening wallet selection...';
+  appKit.open();
 });
 
 async function getWalletNetwork() {
@@ -360,43 +275,16 @@ loadTransactionsButton.addEventListener(
   loadTransactions
 );
 
-/* Restore an already-approved injected wallet without prompting. */
-async function restoreInjectedWallet() {
-  const provider = getInjectedProvider();
-
-  if (!provider) return;
-
-  try {
-    const accounts = await provider.request({
-      method: 'eth_accounts'
-    });
-
-    listenToProvider(provider);
-
-    if (accounts && accounts.length) {
-      updateWallet(accounts[0], provider, 'injected');
-    }
-
-  } catch (error) {
-    console.error('Wallet restoration failed:', error);
-  }
-}
-
-/* Reown handles wallets connected through its own selector. */
+/* Reown handles all wallet connections and account changes. */
 appKit.subscribeAccount((account) => {
-  if (connectionSource === 'injected') return;
-
   if (account.isConnected && account.address) {
     const provider = appKit.getWalletProvider();
 
     if (provider) {
-      updateWallet(
-        account.address,
-        provider,
-        'reown'
-      );
+      listenToProvider(provider);
+      updateWallet(account.address, provider, 'reown');
     }
-  } else if (connectionSource === 'reown') {
+  } else {
     disconnectWallet();
   }
 });
@@ -407,4 +295,4 @@ appKit.subscribeNetwork(() => {
   }
 });
 
-restoreInjectedWallet();
+
