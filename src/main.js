@@ -71,6 +71,39 @@ function getTrustWalletProvider() {
   return null;
 }
 
+/* Prefer Trust Wallet when explicitly identified; otherwise use an injected EVM wallet. */
+function getInjectedProvider() {
+  const trustProvider = getTrustWalletProvider();
+  if (trustProvider) return trustProvider;
+
+  const ethereum = window.ethereum;
+  if (!ethereum) return null;
+
+  if (Array.isArray(ethereum.providers)) {
+    const metaMaskProvider = ethereum.providers.find(
+      (provider) => provider && provider.isMetaMask &&
+        typeof provider.request === 'function'
+    );
+    if (metaMaskProvider) return metaMaskProvider;
+
+    const availableProvider = ethereum.providers.find(
+      (provider) => provider && typeof provider.request === 'function'
+    );
+    if (availableProvider) return availableProvider;
+  }
+
+  return typeof ethereum.request === 'function' ? ethereum : null;
+}
+
+function getWalletLabel(provider) {
+  if (provider === getTrustWalletProvider() ||
+      provider?.isTrust || provider?.isTrustWallet) {
+    return 'Trust Wallet';
+  }
+  if (provider?.isMetaMask) return 'MetaMask';
+  return 'Injected wallet';
+}
+
 function updateWallet(address, provider, source = 'injected') {
   currentAccount = address;
   activeProvider = provider;
@@ -128,33 +161,43 @@ function listenToProvider(provider, source = 'reown') {
   });
 }
 
-/* Use Trust Wallet's injected provider inside its own browser.
-   In regular browsers, use Reown AppKit and WalletConnect mobile linking. */
+/* Connect an injected wallet directly; use Reown when no injected wallet exists. */
 connectButton.addEventListener('click', async () => {
-  const trustProvider = getTrustWalletProvider();
+  connectButton.disabled = true;
 
-  if (trustProvider) {
-    try {
-      walletStatus.textContent = 'Connecting to Trust Wallet...';
-      const accounts = await trustProvider.request({
-        method: 'eth_requestAccounts'
-      });
+  try {
+    const provider = getInjectedProvider();
 
-      if (accounts && accounts.length) {
-        listenToProvider(trustProvider, 'trust-injected');
-        updateWallet(accounts[0], trustProvider, 'trust-injected');
-      } else {
-        walletStatus.textContent = 'No Trust Wallet account was returned.';
+    if (provider) {
+      const walletName = getWalletLabel(provider);
+      walletStatus.textContent = 'Connecting to ' + walletName + '...';
+
+      try {
+        const accounts = await provider.request({
+          method: 'eth_requestAccounts'
+        });
+
+        if (accounts && accounts.length) {
+          listenToProvider(provider, 'injected');
+          updateWallet(accounts[0], provider, 'injected');
+        } else {
+          walletStatus.textContent = walletName + ' did not return an account.';
+        }
+      } catch (error) {
+        console.error(walletName + ' connection failed:', error);
+        walletStatus.textContent =
+          error?.code === 4001
+            ? 'Connection request was declined in ' + walletName + '.'
+            : walletName + ' connection failed. Please try again.';
       }
-    } catch (error) {
-      console.error('Trust Wallet connection failed:', error);
-      walletStatus.textContent = 'Trust Wallet connection was not completed.';
+      return;
     }
-    return;
-  }
 
-  walletStatus.textContent = 'Opening wallet selection...';
-  appKit.open();
+    walletStatus.textContent = 'Opening wallet selection...';
+    appKit.open();
+  } finally {
+    connectButton.disabled = false;
+  }
 });
 
 async function getWalletNetwork() {
@@ -317,7 +360,8 @@ loadTransactionsButton.addEventListener(
 
 /* Reown handles all wallet connections and account changes. */
 appKit.subscribeAccount((account) => {
-  if (connectionSource === 'trust-injected') return;
+  // AppKit's initial state must not overwrite an injected Trust/MetaMask session.
+  if (connectionSource === 'injected') return;
 
   if (account.isConnected && account.address) {
     const provider = appKit.getWalletProvider();
@@ -326,7 +370,7 @@ appKit.subscribeAccount((account) => {
       listenToProvider(provider, 'reown');
       updateWallet(account.address, provider, 'reown');
     }
-  } else {
+  } else if (connectionSource === 'reown') {
     disconnectWallet();
   }
 });
@@ -337,21 +381,22 @@ appKit.subscribeNetwork(() => {
   }
 });
 
-/* Restore an already-approved Trust Wallet browser session without prompting. */
-async function restoreTrustWallet() {
-  const provider = getTrustWalletProvider();
+/* Restore an already-approved injected wallet without prompting. */
+async function restoreInjectedWallet() {
+  const provider = getInjectedProvider();
   if (!provider) return;
 
   try {
     const accounts = await provider.request({ method: 'eth_accounts' });
-    listenToProvider(provider, 'trust-injected');
+    listenToProvider(provider, 'injected');
+
     if (accounts && accounts.length) {
-      updateWallet(accounts[0], provider, 'trust-injected');
+      updateWallet(accounts[0], provider, 'injected');
     }
   } catch (error) {
-    console.error('Trust Wallet session restore failed:', error);
+    console.error('Injected wallet session restore failed:', error);
   }
 }
 
-restoreTrustWallet();
+restoreInjectedWallet();
 
