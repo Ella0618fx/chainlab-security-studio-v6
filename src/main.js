@@ -87,14 +87,14 @@ function disconnectWallet() {
 }
 
 /* Register wallet events only once per provider. */
-function listenToProvider(provider) {
+function listenToProvider(provider, source = 'reown') {
   if (!provider || listeningProviders.has(provider)) return;
 
   listeningProviders.add(provider);
 
   provider.on?.('accountsChanged', (accounts) => {
     if (accounts && accounts.length) {
-      updateWallet(accounts[0], provider, 'injected');
+      updateWallet(accounts[0], provider, source);
     } else if (activeProvider === provider) {
       disconnectWallet();
     }
@@ -281,7 +281,7 @@ appKit.subscribeAccount((account) => {
     const provider = appKit.getWalletProvider();
 
     if (provider) {
-      listenToProvider(provider);
+      listenToProvider(provider, 'reown');
       updateWallet(account.address, provider, 'reown');
     }
   } else {
