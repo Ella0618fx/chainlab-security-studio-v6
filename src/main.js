@@ -49,26 +49,42 @@ walletDetails.after(balanceDisplay);
 let currentAccount = null;
 let currentChainId = null;
 
+// Open the Reown wallet selector.
+// On supported mobile devices, selecting a wallet
+// can hand off to its installed app.
 connectButton.addEventListener('click', () => {
   appKit.open();
 });
+
+async function getWalletNetwork() {
+  const walletProvider = appKit.getWalletProvider();
+
+  if (!walletProvider) {
+    throw new Error('Wallet provider unavailable');
+  }
+
+  const provider = new BrowserProvider(walletProvider);
+  const network = await provider.getNetwork();
+
+  currentChainId = Number(network.chainId);
+
+  if (networkText) {
+    networkText.textContent =
+      currentChainId === 1
+        ? 'Ethereum Mainnet'
+        : network.name || 'Other network';
+  }
+
+  return { provider, chainId: currentChainId };
+}
 
 async function refreshBalance() {
   if (!currentAccount) return;
 
   try {
-    const walletProvider = appKit.getWalletProvider();
+    const { provider, chainId } = await getWalletNetwork();
 
-    if (!walletProvider) {
-      balanceDisplay.textContent =
-        'ETH Balance: Provider unavailable';
-      return;
-    }
-
-    const provider = new BrowserProvider(walletProvider);
-    const network = await provider.getNetwork();
-
-    if (network.chainId !== 1n) {
+    if (chainId !== 1) {
       balanceDisplay.textContent =
         'ETH Balance: Switch to Ethereum Mainnet';
       return;
@@ -80,6 +96,7 @@ async function refreshBalance() {
       'ETH Balance: ' +
       Number(formatEther(balance)).toFixed(6) +
       ' ETH';
+
   } catch (error) {
     console.error('Balance lookup failed:', error);
     balanceDisplay.textContent =
@@ -90,18 +107,24 @@ async function refreshBalance() {
 async function loadTransactions() {
   if (!currentAccount) return;
 
-  if (currentChainId !== 1) {
-    transactionStatus.textContent =
-      'Please switch your wallet to Ethereum Mainnet.';
-    return;
-  }
-
   loadTransactionsButton.disabled = true;
   transactionStatus.textContent =
-    'Loading public transaction history...';
-  transactionList.replaceChildren();
+    'Checking wallet network...';
 
   try {
+    const { chainId } = await getWalletNetwork();
+
+    if (chainId !== 1) {
+      transactionStatus.textContent =
+        'Please switch your wallet to Ethereum Mainnet.';
+      return;
+    }
+
+    transactionStatus.textContent =
+      'Loading public transaction history...';
+
+    transactionList.replaceChildren();
+
     const response = await fetch(
       '/api/transactions?address=' +
       encodeURIComponent(currentAccount)
@@ -110,7 +133,9 @@ async function loadTransactions() {
     const data = await response.json();
 
     if (!response.ok) {
-      throw new Error(data.error || 'Transaction lookup failed');
+      throw new Error(
+        data.error || 'Transaction lookup failed'
+      );
     }
 
     if (!Array.isArray(data.transactions) ||
@@ -128,13 +153,15 @@ async function loadTransactions() {
       const item = document.createElement('div');
       item.className = 'transaction';
 
-      const direction = (
+      const direction =
         tx.from?.toLowerCase() === currentAccount.toLowerCase()
-      ) ? 'Sent' : 'Received';
+          ? 'Sent'
+          : 'Received';
 
       const heading = document.createElement('strong');
       heading.textContent =
-        direction + ' · ' + (tx.asset || tx.category || 'Transfer');
+        direction + ' · ' +
+        (tx.asset || tx.category || 'Transfer');
 
       const amount = document.createElement('p');
       amount.textContent =
@@ -147,17 +174,25 @@ async function loadTransactions() {
       date.textContent =
         'Date: ' +
         (tx.metadata?.blockTimestamp
-          ? new Date(tx.metadata.blockTimestamp).toLocaleString()
+          ? new Date(
+              tx.metadata.blockTimestamp
+            ).toLocaleString()
           : 'Not available');
 
       const link = document.createElement('a');
-      link.href = 'https://etherscan.io/tx/' +
-        encodeURIComponent(tx.hash);
-      link.target = '_blank';
-      link.rel = 'noopener noreferrer';
-      link.textContent = 'View transaction on Etherscan';
 
-      item.append(heading, amount, date, link);
+      if (tx.hash) {
+        link.href =
+          'https://etherscan.io/tx/' +
+          encodeURIComponent(tx.hash);
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+        link.textContent = 'View transaction on Etherscan';
+        item.append(heading, amount, date, link);
+      } else {
+        item.append(heading, amount, date);
+      }
+
       transactionList.appendChild(item);
     });
 
@@ -185,42 +220,34 @@ appKit.subscribeAccount((account) => {
 
     walletCount.textContent = '1';
     loadTransactionsButton.disabled = false;
+
     transactionStatus.textContent =
       'Ready to load public transactions.';
 
     refreshBalance();
+
   } else {
     currentAccount = null;
+    currentChainId = null;
 
     walletStatus.textContent = 'No wallet connected';
     walletDetails.textContent = '';
+
     balanceDisplay.textContent =
       'ETH Balance: Not connected';
 
     walletCount.textContent = '0';
     loadTransactionsButton.disabled = true;
+
     transactionStatus.textContent =
       'Connect your wallet first.';
+
     transactionList.replaceChildren();
   }
 });
 
-appKit.subscribeNetwork((network) => {
-  currentChainId = network.caipNetwork?.id === 'eip155:1'
-    ? 1
-    : network.caipNetwork?.id === 'eip155:11155111'
-      ? 11155111
-      : null;
-
-  if (networkText) {
-    networkText.textContent =
-      network.caipNetwork?.name || 'Network not detected';
-  }
-
-  refreshBalance();
-
-  if (currentChainId !== 1 && currentAccount) {
-    transactionStatus.textContent =
-      'Switch to Ethereum Mainnet to load transactions.';
+appKit.subscribeNetwork(() => {
+  if (currentAccount) {
+    refreshBalance();
   }
 });
