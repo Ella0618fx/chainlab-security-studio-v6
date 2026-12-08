@@ -71,25 +71,27 @@ function getTrustWalletProvider() {
   return null;
 }
 
-/* Prefer Trust Wallet when explicitly identified; otherwise use an injected EVM wallet. */
+/* Select a single clearly identified injected wallet.
+   If multiple extensions are present, leave selection to Reown AppKit. */
 function getInjectedProvider() {
-  const trustProvider = getTrustWalletProvider();
-  if (trustProvider) return trustProvider;
+  const directTrust = window.trustwallet?.ethereum;
+  if (directTrust && typeof directTrust.request === 'function') {
+    return directTrust;
+  }
 
   const ethereum = window.ethereum;
   if (!ethereum) return null;
 
-  if (Array.isArray(ethereum.providers)) {
-    const metaMaskProvider = ethereum.providers.find(
-      (provider) => provider && provider.isMetaMask &&
-        typeof provider.request === 'function'
-    );
-    if (metaMaskProvider) return metaMaskProvider;
+  if ((ethereum.isTrust || ethereum.isTrustWallet || ethereum.isMetaMask) &&
+      typeof ethereum.request === 'function') {
+    return ethereum;
+  }
 
-    const availableProvider = ethereum.providers.find(
+  if (Array.isArray(ethereum.providers)) {
+    const candidates = ethereum.providers.filter(
       (provider) => provider && typeof provider.request === 'function'
     );
-    if (availableProvider) return availableProvider;
+    return candidates.length === 1 ? candidates[0] : null;
   }
 
   return typeof ethereum.request === 'function' ? ethereum : null;
