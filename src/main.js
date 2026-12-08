@@ -48,22 +48,86 @@ walletDetails.after(balanceDisplay);
 
 let currentAccount = null;
 let currentChainId = null;
+let activeProvider = null;
 
-// Open the Reown wallet selector.
-// On supported mobile devices, selecting a wallet
-// can hand off to its installed app.
-connectButton.addEventListener('click', () => {
+function updateWallet(address, provider) {
+  currentAccount = address;
+  activeProvider = provider;
+
+  walletStatus.textContent = 'Wallet connected';
+  walletDetails.textContent = 'Address: ' + address;
+  walletCount.textContent = '1';
+  loadTransactionsButton.disabled = false;
+  transactionStatus.textContent =
+    'Ready to load public transactions.';
+
+  refreshBalance();
+}
+
+function disconnectWallet() {
+  currentAccount = null;
+  currentChainId = null;
+  activeProvider = null;
+
+  walletStatus.textContent = 'No wallet connected';
+  walletDetails.textContent = '';
+  balanceDisplay.textContent = 'ETH Balance: Not connected';
+  walletCount.textContent = '0';
+
+  loadTransactionsButton.disabled = true;
+  transactionStatus.textContent = 'Connect your wallet first.';
+  transactionList.replaceChildren();
+}
+
+async function connectInjectedWallet() {
+  const ethereum = window.ethereum;
+
+  if (!ethereum) return false;
+
+  try {
+    const accounts = await ethereum.request({
+      method: 'eth_requestAccounts'
+    });
+
+    if (!accounts || !accounts.length) return false;
+
+    updateWallet(accounts[0], ethereum);
+
+    ethereum.on?.('accountsChanged', (newAccounts) => {
+      if (newAccounts && newAccounts.length) {
+        updateWallet(newAccounts[0], ethereum);
+      } else {
+        disconnectWallet();
+      }
+    });
+
+    ethereum.on?.('chainChanged', () => {
+      refreshBalance();
+    });
+
+    return true;
+  } catch (error) {
+    console.error('Injected wallet connection failed:', error);
+    return false;
+  }
+}
+
+connectButton.addEventListener('click', async () => {
+  if (window.ethereum) {
+    const connected = await connectInjectedWallet();
+
+    if (connected) return;
+  }
+
   appKit.open();
 });
 
 async function getWalletNetwork() {
-  const walletProvider = appKit.getWalletProvider();
-
-  if (!walletProvider) {
+  if (!activeProvider) {
     throw new Error('Wallet provider unavailable');
   }
 
-  const provider = new BrowserProvider(walletProvider);
+  const provider = new BrowserProvider(activeProvider);
   const network = await provider.getNetwork();
 
   currentChainId = Number(network.chainId);
@@ -79,7 +143,7 @@ async function getWalletNetwork() {
 }
 
 async function refreshBalance() {
-  if (!currentAccount) return;
+  if (!currentAccount || !activeProvider) return;
 
   try {
     const { provider, chainId } = await getWalletNetwork();
@@ -108,8 +172,7 @@ async function loadTransactions() {
   if (!currentAccount) return;
 
   loadTransactionsButton.disabled = true;
-  transactionStatus.textContent =
-    'Checking wallet network...';
+  transactionStatus.textContent = 'Checking wallet network...';
 
   try {
     const { chainId } = await getWalletNetwork();
@@ -133,9 +196,7 @@ async function loadTransactions() {
     const data = await response.json();
 
     if (!response.ok) {
-      throw new Error(
-        data.error || 'Transaction lookup failed'
-      );
+      throw new Error(data.error || 'Transaction lookup failed');
     }
 
     if (!Array.isArray(data.transactions) ||
@@ -174,23 +235,20 @@ async function loadTransactions() {
       date.textContent =
         'Date: ' +
         (tx.metadata?.blockTimestamp
-          ? new Date(
-              tx.metadata.blockTimestamp
-            ).toLocaleString()
+          ? new Date(tx.metadata.blockTimestamp).toLocaleString()
           : 'Not available');
 
-      const link = document.createElement('a');
+      item.append(heading, amount, date);
 
       if (tx.hash) {
+        const link = document.createElement('a');
         link.href =
           'https://etherscan.io/tx/' +
           encodeURIComponent(tx.hash);
         link.target = '_blank';
         link.rel = 'noopener noreferrer';
         link.textContent = 'View transaction on Etherscan';
-        item.append(heading, amount, date, link);
-      } else {
-        item.append(heading, amount, date);
+        item.appendChild(link);
       }
 
       transactionList.appendChild(item);
@@ -210,39 +268,50 @@ loadTransactionsButton.addEventListener(
   loadTransactions
 );
 
+// Restore an existing approved injected-wallet connection.
+// This checks permission without requesting a new connection.
+async function restoreInjectedWallet() {
+  if (!window.ethereum) return;
+
+  try {
+    const accounts = await window.ethereum.request({
+      method: 'eth_accounts'
+    });
+
+    if (accounts && accounts.length) {
+      updateWallet(accounts[0], window.ethereum);
+
+      window.ethereum.on?.('accountsChanged', (newAccounts) => {
+        if (newAccounts && newAccounts.length) {
+          updateWallet(newAccounts[0], window.ethereum);
+        } else {
+          disconnectWallet();
+        }
+      });
+
+      window.ethereum.on?.('chainChanged', () => {
+        refreshBalance();
+      });
+    }
+  } catch (error) {
+    console.error('Wallet restoration failed:', error);
+  }
+}
+
+// Reown handles wallets connected through its own selector.
 appKit.subscribeAccount((account) => {
+  if (window.ethereum && activeProvider === window.ethereum) {
+    return;
+  }
+
   if (account.isConnected && account.address) {
-    currentAccount = account.address;
+    const provider = appKit.getWalletProvider();
 
-    walletStatus.textContent = 'Wallet connected';
-    walletDetails.textContent =
-      'Address: ' + account.address;
-
-    walletCount.textContent = '1';
-    loadTransactionsButton.disabled = false;
-
-    transactionStatus.textContent =
-      'Ready to load public transactions.';
-
-    refreshBalance();
-
-  } else {
-    currentAccount = null;
-    currentChainId = null;
-
-    walletStatus.textContent = 'No wallet connected';
-    walletDetails.textContent = '';
-
-    balanceDisplay.textContent =
-      'ETH Balance: Not connected';
-
-    walletCount.textContent = '0';
-    loadTransactionsButton.disabled = true;
-
-    transactionStatus.textContent =
-      'Connect your wallet first.';
-
-    transactionList.replaceChildren();
+    if (provider) {
+      updateWallet(account.address, provider);
+    }
+  } else if (!window.ethereum) {
+    disconnectWallet();
   }
 });
 
@@ -251,3 +320,5 @@ appKit.subscribeNetwork(() => {
     refreshBalance();
   }
 });
+
+restoreInjectedWallet();
