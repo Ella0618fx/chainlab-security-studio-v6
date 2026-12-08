@@ -71,7 +71,7 @@ function providerName(provider, info) {
   const rdns = (info && info.rdns) || '';
   const combined = (name + ' ' + rdns).toLowerCase();
 
-  if (provider === getTrustWalletProvider() ||
+  if (provider === window.trustwallet?.ethereum ||
       provider?.isTrust || provider?.isTrustWallet ||
       combined.includes('trust')) return 'Trust Wallet';
 
