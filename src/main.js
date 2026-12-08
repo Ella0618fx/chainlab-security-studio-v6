@@ -49,14 +49,51 @@ walletDetails.after(balanceDisplay);
 let currentAccount = null;
 let currentChainId = null;
 let activeProvider = null;
+let connectionSource = null;
 
-function updateWallet(address, provider) {
+const listeningProviders = new WeakSet();
+
+/* Detect Trust Wallet's injected EVM provider. */
+function getTrustWalletProvider() {
+  const trustProvider = window.trustwallet?.ethereum;
+
+  if (trustProvider && typeof trustProvider.request === 'function') {
+    return trustProvider;
+  }
+
+  const ethereum = window.ethereum;
+
+  if (!ethereum) return null;
+
+  if (ethereum.isTrust || ethereum.isTrustWallet) {
+    return ethereum;
+  }
+
+  if (Array.isArray(ethereum.providers)) {
+    const provider = ethereum.providers.find(
+      (item) => item.isTrust || item.isTrustWallet
+    );
+
+    if (provider) return provider;
+  }
+
+  return null;
+}
+
+/* Detect any injected EVM wallet, including MetaMask. */
+function getInjectedProvider() {
+  return getTrustWalletProvider() || window.ethereum || null;
+}
+
+function updateWallet(address, provider, source = 'injected') {
   currentAccount = address;
   activeProvider = provider;
+  connectionSource = source;
 
   walletStatus.textContent = 'Wallet connected';
   walletDetails.textContent = 'Address: ' + address;
   walletCount.textContent = '1';
+
   loadTransactionsButton.disabled = false;
   transactionStatus.textContent =
     'Ready to load public transactions.';
@@ -68,6 +105,7 @@ function disconnectWallet() {
   currentAccount = null;
   currentChainId = null;
   activeProvider = null;
+  connectionSource = null;
 
   walletStatus.textContent = 'No wallet connected';
   walletDetails.textContent = '';
@@ -79,47 +117,75 @@ function disconnectWallet() {
   transactionList.replaceChildren();
 }
 
-async function connectInjectedWallet() {
-  const ethereum = window.ethereum;
+/* Register wallet events only once per provider. */
+function listenToProvider(provider) {
+  if (!provider || listeningProviders.has(provider)) return;
 
-  if (!ethereum) return false;
+  listeningProviders.add(provider);
+
+  provider.on?.('accountsChanged', (accounts) => {
+    if (accounts && accounts.length) {
+      updateWallet(accounts[0], provider, 'injected');
+    } else if (activeProvider === provider) {
+      disconnectWallet();
+    }
+  });
+
+  provider.on?.('chainChanged', () => {
+    refreshBalance();
+  });
+
+  provider.on?.('disconnect', () => {
+    if (activeProvider === provider) {
+      disconnectWallet();
+    }
+  });
+}
+
+async function connectInjectedWallet() {
+  const provider = getInjectedProvider();
+
+  if (!provider) return false;
 
   try {
-    const accounts = await ethereum.request({
+    walletStatus.textContent = 'Connecting wallet...';
+
+    const accounts = await provider.request({
       method: 'eth_requestAccounts'
     });
 
-    if (!accounts || !accounts.length) return false;
+    if (!accounts || !accounts.length) {
+      walletStatus.textContent = 'No wallet account was returned.';
+      return true;
+    }
 
-    updateWallet(accounts[0], ethereum);
-
-    ethereum.on?.('accountsChanged', (newAccounts) => {
-      if (newAccounts && newAccounts.length) {
-        updateWallet(newAccounts[0], ethereum);
-      } else {
-        disconnectWallet();
-      }
-    });
-
-    ethereum.on?.('chainChanged', () => {
-      refreshBalance();
-    });
+    listenToProvider(provider);
+    updateWallet(accounts[0], provider, 'injected');
 
     return true;
+
   } catch (error) {
     console.error('Injected wallet connection failed:', error);
-    return false;
+    walletStatus.textContent =
+      'Wallet connection was not completed. Please try again.';
+    return true;
   }
 }
 
+/* Connect using the injected wallet first, then Reown if none exists. */
 connectButton.addEventListener('click', async () => {
-  if (window.ethereum) {
+  connectButton.disabled = true;
+
+  try {
     const connected = await connectInjectedWallet();
 
-    if (connected) return;
+    if (!connected) {
+      walletStatus.textContent = 'Opening wallet selection...';
+      appKit.open();
+    }
+  } finally {
+    connectButton.disabled = false;
   }
-
-  appKit.open();
 });
 
 async function getWalletNetwork() {
@@ -139,7 +205,10 @@ async function getWalletNetwork() {
         : network.name || 'Other network';
   }
 
-  return { provider, chainId: currentChainId };
+  return {
+    provider,
+    chainId: currentChainId
+  };
 }
 
 async function refreshBalance() {
@@ -196,11 +265,15 @@ async function loadTransactions() {
     const data = await response.json();
 
     if (!response.ok) {
-      throw new Error(data.error || 'Transaction lookup failed');
+      throw new Error(
+        data.error || 'Transaction lookup failed'
+      );
     }
 
-    if (!Array.isArray(data.transactions) ||
-        data.transactions.length === 0) {
+    if (
+      !Array.isArray(data.transactions) ||
+      data.transactions.length === 0
+    ) {
       transactionStatus.textContent =
         'No transactions found in the returned results.';
       return;
@@ -235,19 +308,24 @@ async function loadTransactions() {
       date.textContent =
         'Date: ' +
         (tx.metadata?.blockTimestamp
-          ? new Date(tx.metadata.blockTimestamp).toLocaleString()
+          ? new Date(
+              tx.metadata.blockTimestamp
+            ).toLocaleString()
           : 'Not available');
 
       item.append(heading, amount, date);
 
       if (tx.hash) {
         const link = document.createElement('a');
+
         link.href =
           'https://etherscan.io/tx/' +
           encodeURIComponent(tx.hash);
+
         link.target = '_blank';
         link.rel = 'noopener noreferrer';
         link.textContent = 'View transaction on Etherscan';
+
         item.appendChild(link);
       }
 
@@ -268,49 +346,43 @@ loadTransactionsButton.addEventListener(
   loadTransactions
 );
 
-// Restore an existing approved injected-wallet connection.
-// This checks permission without requesting a new connection.
+/* Restore an already-approved injected wallet without prompting. */
 async function restoreInjectedWallet() {
-  if (!window.ethereum) return;
+  const provider = getInjectedProvider();
+
+  if (!provider) return;
 
   try {
-    const accounts = await window.ethereum.request({
+    const accounts = await provider.request({
       method: 'eth_accounts'
     });
 
+    listenToProvider(provider);
+
     if (accounts && accounts.length) {
-      updateWallet(accounts[0], window.ethereum);
-
-      window.ethereum.on?.('accountsChanged', (newAccounts) => {
-        if (newAccounts && newAccounts.length) {
-          updateWallet(newAccounts[0], window.ethereum);
-        } else {
-          disconnectWallet();
-        }
-      });
-
-      window.ethereum.on?.('chainChanged', () => {
-        refreshBalance();
-      });
+      updateWallet(accounts[0], provider, 'injected');
     }
+
   } catch (error) {
     console.error('Wallet restoration failed:', error);
   }
 }
 
-// Reown handles wallets connected through its own selector.
+/* Reown handles wallets connected through its own selector. */
 appKit.subscribeAccount((account) => {
-  if (window.ethereum && activeProvider === window.ethereum) {
-    return;
-  }
+  if (connectionSource === 'injected') return;
 
   if (account.isConnected && account.address) {
     const provider = appKit.getWalletProvider();
 
     if (provider) {
-      updateWallet(account.address, provider);
+      updateWallet(
+        account.address,
+        provider,
+        'reown'
+      );
     }
-  } else if (!window.ethereum) {
+  } else if (connectionSource === 'reown') {
     disconnectWallet();
   }
 });
