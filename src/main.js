@@ -148,31 +148,45 @@ async function connectInjectedWallet() {
   if (!provider) return false;
 
   try {
-    walletStatus.textContent = 'Connecting wallet...';
+    walletStatus.textContent = 'Connecting to your wallet...';
 
-    const accounts = await provider.request({
+    // Some mobile wallet browsers leave injected requests pending.
+    // Give the request 12 seconds, then allow Reown to offer WalletConnect.
+    let timeoutId;
+    const request = provider.request({
       method: 'eth_requestAccounts'
     });
+    const timeout = new Promise((_, reject) => {
+      timeoutId = setTimeout(
+        () => reject(new Error('Wallet request timed out')),
+        12000
+      );
+    });
+
+    let accounts;
+    try {
+      accounts = await Promise.race([request, timeout]);
+    } finally {
+      clearTimeout(timeoutId);
+    }
 
     if (!accounts || !accounts.length) {
-      walletStatus.textContent = 'No wallet account was returned.';
-      return true;
+      walletStatus.textContent = 'No account returned. Opening wallet options...';
+      return false;
     }
 
     listenToProvider(provider);
     updateWallet(accounts[0], provider, 'injected');
-
     return true;
 
   } catch (error) {
-    console.error('Injected wallet connection failed:', error);
-    walletStatus.textContent =
-      'Wallet connection was not completed. Please try again.';
-    return true;
+    console.error('Injected wallet connection failed; opening Reown:', error);
+    walletStatus.textContent = 'Opening alternative wallet connection...';
+    return false;
   }
 }
 
-/* Connect using the injected wallet first, then Reown if none exists. */
+/* Try the wallet browser injection first; always fall back to Reown on failure. */
 connectButton.addEventListener('click', async () => {
   connectButton.disabled = true;
 
@@ -183,6 +197,10 @@ connectButton.addEventListener('click', async () => {
       walletStatus.textContent = 'Opening wallet selection...';
       appKit.open();
     }
+  } catch (error) {
+    console.error('Wallet connection flow failed:', error);
+    walletStatus.textContent =
+      'Could not open wallet options. Reload the page and try again.';
   } finally {
     connectButton.disabled = false;
   }
