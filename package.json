@@ -1,15 +1,18 @@
 {
   "name": "chainlab-security-studio",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "private": true,
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "vite build"
+    "build": "vite build",
+    "preview": "vite preview"
   },
   "dependencies": {
-    "@reown/appkit": "^1.8.18",
-    "@reown/appkit-adapter-ethers": "^1.8.18",
+    "@reown/appkit": "^2.0.0",
+    "@reown/appkit-adapter-ethers": "^2.0.0",
+    "@reown/appkit-adapter-solana": "^2.0.0",
+    "@reown/appkit-adapter-bitcoin": "^2.0.0",
     "ethers": "^6.14.0"
   },
   "devDependencies": {
