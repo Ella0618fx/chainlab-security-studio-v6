@@ -491,7 +491,7 @@ cosmosButton.addEventListener('click', async () => {
 ------------------------------------------------------- */
 
 try {
-  const initialAccount = appKit.getAccount({});
+  const initialAccount = appKit.getAccount({ chainNamespace: 'eip155' });
 
   if (initialAccount?.isConnected && initialAccount.address) {
     const caipAddress = initialAccount.caipAddress || '';
