@@ -1,15 +1,27 @@
 import { createAppKit } from '@reown/appkit';
 import { EthersAdapter } from '@reown/appkit-adapter-ethers';
-import { mainnet, sepolia, arbitrum, optimism, polygon, base, bsc, avalanche } from '@reown/appkit/networks';
-import { createEVMClient } from '@metamask/connect-evm';
+import { SolanaAdapter } from '@reown/appkit-adapter-solana';
+import { BitcoinAdapter } from '@reown/appkit-adapter-bitcoin';
+import {
+  mainnet, sepolia, arbitrum, optimism, polygon, base, bsc, avalanche,
+  solana, solanaTestnet, solanaDevnet, bitcoin, bitcoinTestnet
+} from '@reown/appkit/networks';
 import { BrowserProvider, formatEther } from 'ethers';
 
 const PROJECT_ID = '92e8114859c4f101af2b4d8f4a1fba84';
-const CHAIN_IDS = ['0x1', '0xa4b1', '0xa', '0x89', '0x2105', '0x38', '0xa86a', '0xaa36a7'];
+
+const evmNetworks = [mainnet, arbitrum, optimism, polygon, base, bsc, avalanche, sepolia];
+const solanaNetworks = [solana, solanaTestnet, solanaDevnet];
+const bitcoinNetworks = [bitcoin, bitcoinTestnet];
+const networks = [...evmNetworks, ...solanaNetworks, ...bitcoinNetworks];
 
 const appKit = createAppKit({
-  adapters: [new EthersAdapter()],
-  networks: [mainnet, arbitrum, optimism, polygon, base, bsc, avalanche, sepolia],
+  adapters: [
+    new EthersAdapter(),
+    new SolanaAdapter(),
+    new BitcoinAdapter()
+  ],
+  networks,
   defaultNetwork: mainnet,
   projectId: PROJECT_ID,
   metadata: {
@@ -36,7 +48,6 @@ const appKit = createAppKit({
 });
 
 const connectButton = document.getElementById('connectButton');
-const metamaskButton = document.getElementById('metamaskButton');
 const walletStatus = document.getElementById('walletStatus');
 const walletCount = document.getElementById('walletCount');
 const networkText = document.querySelector('.grid .card:nth-child(2) p');
@@ -47,30 +58,38 @@ const transactionList = document.getElementById('transactionList');
 const walletDetails = document.createElement('div');
 walletDetails.style.cssText = 'margin-top:12px;color:#35d49a;overflow-wrap:anywhere';
 walletStatus.after(walletDetails);
+
 const balanceDisplay = document.createElement('p');
 balanceDisplay.textContent = 'Native balance: Not connected';
 walletDetails.after(balanceDisplay);
 
 let currentAccount = null;
 let activeProvider = null;
+let currentNamespace = null;
 let currentChainId = null;
-let metamaskClient = null;
-let metamaskProvider = null;
 
-const rpcNetworks = {
-  '0x1': 'https://ethereum-rpc.publicnode.com',
-  '0xa4b1': 'https://arbitrum-one-rpc.publicnode.com',
-  '0xa': 'https://optimism-rpc.publicnode.com',
-  '0x89': 'https://polygon-bor-rpc.publicnode.com',
-  '0x2105': 'https://base-rpc.publicnode.com',
-  '0x38': 'https://bsc-rpc.publicnode.com',
-  '0xa86a': 'https://avalanche-c-chain-rpc.publicnode.com',
-  '0xaa36a7': 'https://ethereum-sepolia-rpc.publicnode.com'
+const evmNetworkNames = {
+  1: 'Ethereum Mainnet',
+  42161: 'Arbitrum',
+  10: 'Optimism',
+  137: 'Polygon',
+  8453: 'Base',
+  56: 'BNB Chain',
+  43114: 'Avalanche',
+  11155111: 'Sepolia Testnet'
 };
+
+function namespaceFor(account) {
+  return account?.chainNamespace ||
+    account?.namespace ||
+    account?.caipAddress?.split(':')[0] ||
+    'eip155';
+}
 
 function showDisconnected() {
   currentAccount = null;
   activeProvider = null;
+  currentNamespace = null;
   currentChainId = null;
   walletStatus.textContent = 'No wallet connected';
   walletDetails.textContent = '';
@@ -79,43 +98,55 @@ function showDisconnected() {
   loadTransactionsButton.disabled = true;
   transactionStatus.textContent = 'Connect your wallet first.';
   transactionList.replaceChildren();
+  if (networkText) networkText.textContent = '13 supported networks';
 }
 
-function showConnected(address, provider, source) {
+function showConnected(address, namespace, provider = null) {
   currentAccount = address;
+  currentNamespace = namespace;
   activeProvider = provider;
-  walletStatus.textContent = 'Wallet connected' + (source ? ' · ' + source : '');
+  walletStatus.textContent = 'Wallet connected · ' + namespace;
   walletDetails.textContent = 'Address: ' + address;
   walletCount.textContent = '1';
-  loadTransactionsButton.disabled = false;
-  transactionStatus.textContent = 'Ready to load public transactions.';
-  refreshWalletDetails();
+  balanceDisplay.textContent = namespace === 'eip155'
+    ? 'Native balance: Loading...'
+    : 'Native balance: Available in the connected wallet ecosystem';
+  loadTransactionsButton.disabled = namespace !== 'eip155';
+  transactionStatus.textContent = namespace === 'eip155'
+    ? 'Public Ethereum transaction history is available on Ethereum Mainnet.'
+    : 'Transaction history lookup is currently enabled for EVM wallets on Ethereum Mainnet.';
+  if (networkText) {
+    networkText.textContent = namespace === 'eip155'
+      ? 'Connected EVM network will appear here'
+      : namespace === 'solana'
+        ? 'Solana ecosystem connected'
+        : namespace === 'bip122'
+          ? 'Bitcoin ecosystem connected'
+          : namespace + ' ecosystem connected';
+  }
+  if (namespace === 'eip155' && provider) refreshWalletDetails();
 }
 
 async function getNetworkAndProvider() {
-  if (!activeProvider) throw new Error('Wallet provider is not available.');
+  if (currentNamespace !== 'eip155' || !activeProvider) {
+    throw new Error('This feature is currently available for EVM wallets.');
+  }
   const provider = new BrowserProvider(activeProvider);
   const network = await provider.getNetwork();
   currentChainId = Number(network.chainId);
   if (networkText) {
-    const names = {
-      1: 'Ethereum Mainnet', 42161: 'Arbitrum', 10: 'Optimism',
-      137: 'Polygon', 8453: 'Base', 56: 'BNB Chain',
-      43114: 'Avalanche', 11155111: 'Sepolia Testnet'
-    };
-    networkText.textContent = names[currentChainId] || network.name || ('Chain ' + currentChainId);
+    networkText.textContent = evmNetworkNames[currentChainId] || network.name || ('EVM chain ' + currentChainId);
   }
   return { provider, chainId: currentChainId };
 }
 
 async function refreshWalletDetails() {
-  if (!currentAccount || !activeProvider) return;
+  if (!currentAccount || currentNamespace !== 'eip155' || !activeProvider) return;
   try {
     const { provider, chainId } = await getNetworkAndProvider();
     const balance = await provider.getBalance(currentAccount);
     const symbol = ({ 56: 'BNB', 137: 'POL', 43114: 'AVAX' })[chainId] ||
-      (chainId === 1 || chainId === 11155111 || chainId === 42161 ||
-       chainId === 10 || chainId === 8453 ? 'ETH' : 'native');
+      (evmNetworkNames[chainId] ? 'ETH' : 'native');
     balanceDisplay.textContent =
       'Native balance: ' + Number(formatEther(balance)).toFixed(6) + ' ' + symbol;
   } catch (error) {
@@ -125,7 +156,7 @@ async function refreshWalletDetails() {
 }
 
 connectButton.addEventListener('click', () => {
-  walletStatus.textContent = 'Opening wallet selection...';
+  walletStatus.textContent = 'Opening the universal wallet selector...';
   try {
     appKit.open({ view: 'Connect' });
   } catch (error) {
@@ -134,75 +165,39 @@ connectButton.addEventListener('click', () => {
   }
 });
 
-async function prepareMetaMask() {
-  try {
-    metamaskClient = await createEVMClient({
-      dapp: { name: 'ChainLab', url: window.location.origin },
-      api: { supportedNetworks: rpcNetworks },
-      analytics: { enabled: false }
-    });
-    metamaskProvider = metamaskClient.getProvider();
-    metamaskProvider.on?.('accountsChanged', (accounts) => {
-      if (accounts?.length) showConnected(accounts[0], metamaskProvider, 'MetaMask');
-      else showDisconnected();
-    });
-    metamaskProvider.on?.('chainChanged', () => refreshWalletDetails());
-    metamaskButton.disabled = false;
-    metamaskButton.textContent = 'Connect MetaMask';
-  } catch (error) {
-    console.error('MetaMask Connect initialization failed:', error);
-    metamaskButton.disabled = true;
-    metamaskButton.textContent = 'MetaMask connection unavailable';
-    walletStatus.textContent = 'MetaMask connector could not initialize. Other wallets remain available.';
-  }
-}
-
-metamaskButton.addEventListener('click', async () => {
-  if (!metamaskClient) {
-    walletStatus.textContent = 'Preparing MetaMask connection. Please tap again in a moment.';
-    return;
-  }
-  metamaskButton.disabled = true;
-  walletStatus.textContent = 'Opening MetaMask... approve the connection in the wallet app.';
-  try {
-    const { accounts } = await metamaskClient.connect({ chainIds: CHAIN_IDS });
-    if (!accounts?.length) throw new Error('MetaMask returned no account.');
-    showConnected(accounts[0], metamaskProvider, 'MetaMask Connect');
-  } catch (error) {
-    console.error('MetaMask Connect error:', error);
-    if (error?.code === 4001) walletStatus.textContent = 'Connection request was declined.';
-    else if (error?.code === -32002) walletStatus.textContent = 'A MetaMask request is already pending. Open MetaMask and check it.';
-    else walletStatus.textContent = 'MetaMask did not complete the connection. Try opening ChainLab in MetaMask browser.';
-  } finally {
-    metamaskButton.disabled = false;
-  }
-});
-
 appKit.subscribeAccount(async (account) => {
   if (!account?.isConnected || !account.address) {
-    if (!currentAccount) return;
-    showDisconnected();
+    if (currentAccount) showDisconnected();
     return;
   }
+
+  const namespace = namespaceFor(account);
+  if (namespace !== 'eip155') {
+    showConnected(account.address, namespace);
+    return;
+  }
+
   try {
     const provider = await appKit.getWalletProvider();
     if (!provider) {
-      walletStatus.textContent = 'Wallet connected, waiting for provider...';
+      showConnected(account.address, namespace);
+      walletStatus.textContent = 'EVM wallet connected; waiting for its provider...';
       return;
     }
-    showConnected(account.address, provider, 'Reown');
+    showConnected(account.address, namespace, provider);
   } catch (error) {
-    console.error('Could not get connected wallet provider:', error);
-    walletStatus.textContent = 'Wallet connected, but provider setup failed.';
+    console.error('Could not get EVM wallet provider:', error);
+    showConnected(account.address, namespace);
+    walletStatus.textContent = 'Wallet connected, but EVM provider setup failed.';
   }
 });
 
 appKit.subscribeNetwork(() => {
-  if (currentAccount) refreshWalletDetails();
+  if (currentAccount && currentNamespace === 'eip155') refreshWalletDetails();
 });
 
 async function loadTransactions() {
-  if (!currentAccount) return;
+  if (!currentAccount || currentNamespace !== 'eip155') return;
   loadTransactionsButton.disabled = true;
   transactionStatus.textContent = 'Checking wallet network...';
   transactionList.replaceChildren();
@@ -248,9 +243,8 @@ async function loadTransactions() {
     console.error('Transaction history error:', error);
     transactionStatus.textContent = 'Could not load transactions. Please try again.';
   } finally {
-    loadTransactionsButton.disabled = !currentAccount;
+    loadTransactionsButton.disabled = !currentAccount || currentNamespace !== 'eip155';
   }
 }
 
 loadTransactionsButton.addEventListener('click', loadTransactions);
-prepareMetaMask();
