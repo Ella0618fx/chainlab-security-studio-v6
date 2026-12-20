@@ -47,7 +47,6 @@ const appKit = createAppKit({
   features: { analytics: false }
 });
 
-const connectButton = document.getElementById('connectButton');
 const walletStatus = document.getElementById('walletStatus');
 const walletCount = document.getElementById('walletCount');
 const networkText = document.querySelector('.grid .card:nth-child(2) p');
@@ -155,15 +154,8 @@ async function refreshWalletDetails() {
   }
 }
 
-connectButton.addEventListener('click', () => {
-  walletStatus.textContent = 'Opening the universal wallet selector...';
-  try {
-    appKit.open({ view: 'Connect' });
-  } catch (error) {
-    console.error('Could not open Reown AppKit:', error);
-    walletStatus.textContent = 'Wallet selector could not open. Refresh and try again.';
-  }
-});
+// AppKit's registered <appkit-button> web component opens the wallet UI.
+// This avoids a custom click handler for the modal and uses Reown's supported UI trigger.
 
 appKit.subscribeAccount(async (account) => {
   if (!account?.isConnected || !account.address) {
