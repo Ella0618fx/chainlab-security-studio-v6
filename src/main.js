@@ -1,13 +1,14 @@
 import { createAppKit } from '@reown/appkit';
 import { EthersAdapter } from '@reown/appkit-adapter-ethers';
-import { mainnet, sepolia } from '@reown/appkit/networks';
+import { mainnet, sepolia, arbitrum, optimism, polygon, base, bsc, avalanche } from '@reown/appkit/networks';
 import { BrowserProvider, formatEther } from 'ethers';
 
 const PROJECT_ID = '92e8114859c4f101af2b4d8f4a1fba84';
 
 const appKit = createAppKit({
   adapters: [new EthersAdapter()],
-  networks: [mainnet, sepolia],
+  // EVM networks supported by this EthersAdapter configuration.
+  networks: [mainnet, arbitrum, optimism, polygon, base, bsc, avalanche, sepolia],
   defaultNetwork: mainnet,
   projectId: PROJECT_ID,
   metadata: {
@@ -20,9 +21,13 @@ const appKit = createAppKit({
   // Keep the complete wallet directory available. These wallets are
   // promoted to the top; they are not an allow-list.
   allWallets: 'SHOW',
+  enableWallets: true,
   featuredWalletIds: [
-    'c57ca95b47569778a828d19178114f4db188b89b763c899ba0be274e97267d96',
-    '4622a2b2d6af1c9844944291e5e7351a6aa24cd7b23099efac1b2fd875da31a0'
+    'c57ca95b47569778a828d19178114f4db188b89b763c899ba0be274e97267d96', // MetaMask
+    '4622a2b2d6af1c9844944291e5e7351a6aa24cd7b23099efac1b2fd875da31a0', // Trust Wallet
+    '1ae92b26df02f0abca6304df07debccd18262fdf5fe82daa81593582dac9a369', // Rainbow
+    'fbc8d86ad914ebd733fec4812b4b7af5ca709fdd9e75a930115e5baa02c4ef4c', // Rabby
+    'fd20dc426fb37566d803205b19bbc1d4096b248ac04548e3cfb6b3a38bd033aa'  // Coinbase Wallet
   ],
 
   // Discover browser wallets and allow WalletConnect mobile hand-off.
